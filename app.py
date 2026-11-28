@@ -792,5 +792,5 @@ class FREAKBOXApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = FREAKBOX()
+    app = SoundyyApp()
     app.mainloop()
