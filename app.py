@@ -87,7 +87,7 @@ def get_config_file():
     return os.path.join(get_app_dir(), "config.json")
 
 
-class FREAKBOXApp(ctk.CTk):
+class SoundyyApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("FREAKBOX")
