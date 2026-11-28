@@ -21,16 +21,75 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
+      - name: Preparer le logo et icone
+        shell: bash
+        run: |
+          python - << 'EOF'
+          import os
+          from collections import deque
+          from PIL import Image, ImageDraw
+
+          src_img = None
+          if os.path.exists("logo.png"):
+              src_img = "logo.png"
+          else:
+              for fname in sorted(os.listdir(".")):
+                  if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                      src_img = fname
+                      break
+
+          if src_img is None:
+              img = Image.new("RGBA", (512, 512), (7, 11, 20, 255))
+              draw = ImageDraw.Draw(img)
+              draw.rounded_rectangle(
+                  [24, 24, 488, 488], radius=110,
+                  fill=(15, 23, 42, 255), outline=(6, 182, 212, 255), width=20
+              )
+              bolt = [(285, 95), (155, 280), (245, 280), (215, 417), (360, 225), (265, 225)]
+              draw.polygon(bolt, fill=(6, 182, 212, 255))
+              img.save("logo.png")
+          else:
+              img = Image.open(src_img).convert("RGBA")
+              img.thumbnail((512, 512), Image.LANCZOS)
+              w, h = img.size
+              px = img.load()
+              visited = set()
+              q = deque()
+              for x in range(w):
+                  q.append((x, 0))
+                  q.append((x, h - 1))
+              for y in range(h):
+                  q.append((0, y))
+                  q.append((w - 1, y))
+              while q:
+                  x, y = q.popleft()
+                  if (x, y) in visited or not (0 <= x < w and 0 <= y < h):
+                      continue
+                  visited.add((x, y))
+                  r, g, b, a = px[x, y]
+                  if r > 220 and g > 220 and b > 220 and a > 0:
+                      px[x, y] = (255, 255, 255, 0)
+                      q.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)])
+              size = max(w, h)
+              square = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              square.paste(img, ((size - w) // 2, (size - h) // 2), img)
+              square = square.resize((512, 512), Image.LANCZOS)
+              square.save("logo.png")
+
+          icon = Image.open("logo.png").convert("RGBA")
+          icon.save("logo.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+          EOF
+
       - name: Verifier le dossier sounds
         run: |
           if (!(Test-Path "sounds")) { New-Item -ItemType Directory -Path "sounds" }
 
       - name: Compiler en .exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --collect-all customtkinter --add-data "sounds;sounds" app.py
+          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --icon "logo.ico" --collect-all customtkinter --add-data "sounds;sounds" --add-data "logo.ico;." --add-data "logo.png;." app.py
 
       - name: Publier le fichier .exe
         uses: actions/upload-artifact@v7
         with:
-          name: MonSoundboard-Windows
-          path: dist/MonSoundboard.exe
+          name: FREAKBOX-Windows
+          path: dist/FREAKBOX.exe
