@@ -27,7 +27,7 @@ jobs:
 
       - name: Compiler en .exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "MonSoundboard" --collect-all customtkinter --add-data "sounds;sounds" app.py
+          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --collect-all customtkinter --add-data "sounds;sounds" app.py
 
       - name: Publier le fichier .exe
         uses: actions/upload-artifact@v7
