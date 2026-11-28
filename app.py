@@ -3,10 +3,12 @@ import sys
 import json
 import shutil
 import random
+import ctypes
 from tkinter import filedialog, messagebox
 from PIL import Image
 import customtkinter as ctk
 import pygame
+from pynput import keyboard as pynput_kb
 
 pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
 pygame.mixer.set_num_channels(32)
@@ -30,36 +32,57 @@ PAD_COLORS = [
 ]
 
 IGNORED_KEYS = {
-    "shift_l", "shift_r", "control_l", "control_r",
-    "alt_l", "alt_r", "caps_lock", "num_lock", "super_l", "super_r",
+    "shift", "shift_l", "shift_r",
+    "ctrl", "ctrl_l", "ctrl_r",
+    "alt", "alt_l", "alt_r", "alt_gr",
+    "caps_lock", "num_lock", "scroll_lock",
+    "cmd", "cmd_l", "cmd_r",
 }
 
 KEY_LABELS = {
     "space": "ESPACE",
-    "return": "ENTRÉE",
+    "enter": "ENTRÉE",
+    "esc": "ÉCHAP",
     "tab": "TAB",
     "backspace": "RETOUR",
-    "ampersand": "1 (&)",
-    "eacute": "2 (é)",
-    "quotedbl": '3 (")',
-    "apostrophe": "4 (')",
-    "parenleft": "5 (()",
-    "minus": "6 (-)",
-    "egrave": "7 (è)",
-    "underscore": "8 (_)",
-    "ccedilla": "9 (ç)",
-    "agrave": "0 (à)",
+    "&": "1 (&)",
+    "é": "2 (é)",
+    '"': '3 (")',
+    "'": "4 (')",
+    "(": "5 (()",
+    "-": "6 (-)",
+    "è": "7 (è)",
+    "_": "8 (_)",
+    "ç": "9 (ç)",
+    "à": "0 (à)",
 }
 
 
-def format_key(keysym):
-    if not keysym:
+def pynput_key_to_id(key):
+    if hasattr(key, "name") and key.name:
+        return key.name.lower()
+    vk = getattr(key, "vk", None)
+    if vk is not None:
+        if 96 <= vk <= 105:
+            return f"num_{vk - 96}"
+        if 112 <= vk <= 123:
+            return f"f{vk - 111}"
+    ch = getattr(key, "char", None)
+    if ch and ch.isprintable():
+        return ch.lower()
+    if vk is not None:
+        return f"vk_{vk}"
+    return None
+
+
+def format_key(key_id):
+    if not key_id:
         return "Aucune"
-    k = keysym.lower()
+    k = key_id.lower()
     if k in KEY_LABELS:
         return KEY_LABELS[k]
-    if k.startswith("kp_"):
-        return "NUM " + k[3:].upper()
+    if k.startswith("num_"):
+        return "NUM " + k[4:]
     return k.upper()
 
 
@@ -87,37 +110,43 @@ def get_config_file():
     return os.path.join(get_app_dir(), "config.json")
 
 
-class SoundyyApp(ctk.CTk):
+class FreakboxApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("FREAKBOX")
-        self.geometry("1040x680")
-        self.minsize(840, 540)
+        self.geometry("1040x700")
+        self.minsize(840, 560)
         self.configure(fg_color="#070b14")
 
         self.config_data = self._load_config()
         self.accent = self.config_data.get("theme", THEMES["Cyan"])
         self.favorites = set(self.config_data.get("favorites", []))
-        self.keybinds = dict(self.config_data.get("keybinds", {}))  # {filename: keysym}
+        self.keybinds = dict(self.config_data.get("keybinds", {}))
         self.stop_key = self.config_data.get("stop_key", "space")
+        self.bg_hotkeys_enabled = self.config_data.get("bg_hotkeys", True)
 
         self.volume = 0.85
         self.muted = False
         self.solo_mode = False
-        self.current_view = "Tous"  # "Tous", "Favoris", "Paramètres"
+        self.current_view = "Tous"
 
         self.sounds = {}
         self.loaded_audio = {}
         self.card_widgets = {}
         self.active_channels = []
+        self.pressed_keys = set()
+
+        self.capture_callback = None
+        self.capture_popup = None
 
         self._set_window_icon()
         self.after(250, self._set_window_icon)
 
         self._build_ui()
-        self.bind("<KeyPress>", self._on_global_keypress)
         self.load_sounds()
+        self._start_global_listener()
         self.after(120, self._poll_playback)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _set_window_icon(self):
         try:
@@ -144,6 +173,7 @@ class SoundyyApp(ctk.CTk):
                 "favorites": list(self.favorites),
                 "keybinds": self.keybinds,
                 "stop_key": self.stop_key,
+                "bg_hotkeys": self.bg_hotkeys_enabled,
             }
             with open(get_config_file(), "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
@@ -153,7 +183,7 @@ class SoundyyApp(ctk.CTk):
     def _build_ui(self):
         # ==================== SIDEBAR GAUCHE ====================
         self.sidebar = ctk.CTkFrame(
-            self, width=240, fg_color="#0f172a", corner_radius=18,
+            self, width=245, fg_color="#0f172a", corner_radius=18,
             border_width=1, border_color="#1e293b"
         )
         self.sidebar.pack(side="left", fill="y", padx=(14, 8), pady=14)
@@ -182,33 +212,33 @@ class SoundyyApp(ctk.CTk):
         ctk.CTkLabel(
             self.sidebar, text="NAVIGATION", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
-        ).pack(fill="x", padx=18, pady=(8, 6))
+        ).pack(fill="x", padx=18, pady=(6, 4))
 
         self.nav_all_btn = ctk.CTkButton(
-            self.sidebar, text="🎵  Tous les sons", anchor="w", height=40,
+            self.sidebar, text="🎵  Tous les sons", anchor="w", height=38,
             corner_radius=10, font=("Segoe UI", 13, "bold"),
             command=lambda: self.set_view("Tous")
         )
-        self.nav_all_btn.pack(fill="x", padx=14, pady=4)
+        self.nav_all_btn.pack(fill="x", padx=14, pady=3)
 
         self.nav_fav_btn = ctk.CTkButton(
-            self.sidebar, text="⭐  Favoris", anchor="w", height=40,
+            self.sidebar, text="⭐  Favoris", anchor="w", height=38,
             corner_radius=10, font=("Segoe UI", 13, "bold"),
             command=lambda: self.set_view("Favoris")
         )
-        self.nav_fav_btn.pack(fill="x", padx=14, pady=4)
+        self.nav_fav_btn.pack(fill="x", padx=14, pady=3)
 
         self.nav_set_btn = ctk.CTkButton(
-            self.sidebar, text="⚙️  Paramètres touches", anchor="w", height=40,
+            self.sidebar, text="⚙️  Paramètres touches", anchor="w", height=38,
             corner_radius=10, font=("Segoe UI", 13, "bold"),
             command=lambda: self.set_view("Paramètres")
         )
-        self.nav_set_btn.pack(fill="x", padx=14, pady=4)
+        self.nav_set_btn.pack(fill="x", padx=14, pady=3)
 
         ctk.CTkLabel(
             self.sidebar, text="THÈME NÉON", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
-        ).pack(fill="x", padx=18, pady=(16, 6))
+        ).pack(fill="x", padx=18, pady=(14, 6))
 
         theme_row = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         theme_row.pack(fill="x", padx=14)
@@ -222,13 +252,21 @@ class SoundyyApp(ctk.CTk):
         ctk.CTkLabel(
             self.sidebar, text="CONTRÔLES", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
-        ).pack(fill="x", padx=18, pady=(16, 6))
+        ).pack(fill="x", padx=18, pady=(14, 6))
+
+        self.bg_switch = ctk.CTkSwitch(
+            self.sidebar, text="Touches arrière-plan", font=("Segoe UI", 13),
+            progress_color=self.accent, command=self.toggle_bg_hotkeys
+        )
+        if self.bg_hotkeys_enabled:
+            self.bg_switch.select()
+        self.bg_switch.pack(fill="x", padx=16, pady=(2, 8))
 
         self.solo_switch = ctk.CTkSwitch(
             self.sidebar, text="Mode Solo (1 son)", font=("Segoe UI", 13),
             progress_color=self.accent, command=self.toggle_solo
         )
-        self.solo_switch.pack(fill="x", padx=16, pady=(4, 12))
+        self.solo_switch.pack(fill="x", padx=16, pady=(2, 12))
 
         vol_header = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         vol_header.pack(fill="x", padx=16)
@@ -238,7 +276,7 @@ class SoundyyApp(ctk.CTk):
         self.vol_label.pack(side="left")
 
         self.mute_btn = ctk.CTkButton(
-            vol_header, text="Mute", width=52, height=24, corner_radius=6,
+            vol_header, text="Muet", width=56, height=24, corner_radius=6,
             fg_color="#1e293b", hover_color="#334155", font=("Segoe UI", 11),
             command=self.toggle_mute
         )
@@ -250,15 +288,15 @@ class SoundyyApp(ctk.CTk):
             command=self.change_volume
         )
         self.vol_slider.set(self.volume)
-        self.vol_slider.pack(fill="x", padx=16, pady=(8, 12))
+        self.vol_slider.pack(fill="x", padx=16, pady=(8, 10))
 
         self.add_btn = ctk.CTkButton(
-            self.sidebar, text="➕  Importer des sons", height=44,
+            self.sidebar, text="➕  Importer des sons", height=42,
             corner_radius=12, font=("Segoe UI", 13, "bold"),
             fg_color=self.accent, hover_color="#0891b2", text_color="#070b14",
             command=self.add_sounds
         )
-        self.add_btn.pack(side="bottom", fill="x", padx=14, pady=16)
+        self.add_btn.pack(side="bottom", fill="x", padx=14, pady=14)
 
         # ==================== ZONE PRINCIPALE ====================
         self.main_area = ctk.CTkFrame(self, fg_color="transparent")
@@ -294,7 +332,6 @@ class SoundyyApp(ctk.CTk):
         )
         self.stop_btn.pack(side="left", padx=(0, 12), pady=10)
 
-        # Conteneur central (grille ou paramètres)
         self.center_container = ctk.CTkFrame(self.main_area, fg_color="transparent")
         self.center_container.pack(fill="both", expand=True)
 
@@ -318,7 +355,8 @@ class SoundyyApp(ctk.CTk):
         self.status_bar.pack_propagate(False)
 
         self.status_label = ctk.CTkLabel(
-            self.status_bar, text="🎧 Prêt • Clique sur ⌨️ sur un son pour choisir sa touche",
+            self.status_bar,
+            text="🎧 Prêt • Raccourcis actifs même en arrière-plan",
             font=("Segoe UI", 12), text_color="#94a3b8", anchor="w"
         )
         self.status_label.pack(side="left", padx=14)
@@ -331,34 +369,94 @@ class SoundyyApp(ctk.CTk):
 
         self._update_nav_styles()
 
-    def _typing_in_search(self):
+    # ==================== ÉCOUTE CLAVIER EN ARRIÈRE-PLAN ====================
+    def _start_global_listener(self):
         try:
-            return self.focus_get() == self.search_entry._entry
+            self.kb_listener = pynput_kb.Listener(
+                on_press=self._on_pynput_press,
+                on_release=self._on_pynput_release
+            )
+            self.kb_listener.daemon = True
+            self.kb_listener.start()
+        except Exception:
+            self.kb_listener = None
+
+    def _on_pynput_press(self, key):
+        key_id = pynput_key_to_id(key)
+        if not key_id or key_id in IGNORED_KEYS:
+            return
+        self.after(0, lambda k=key_id: self._handle_key_on_main_thread(k))
+
+    def _on_pynput_release(self, key):
+        key_id = pynput_key_to_id(key)
+        if key_id:
+            self.after(0, lambda k=key_id: self.pressed_keys.discard(k))
+
+    def _is_app_focused(self):
+        try:
+            fg = ctypes.windll.user32.GetForegroundWindow()
+            root_hwnd = ctypes.windll.user32.GetAncestor(self.winfo_id(), 2)
+            return fg == root_hwnd
         except Exception:
             return False
 
-    def _on_global_keypress(self, event):
-        ks = event.keysym.lower()
-        if ks == "escape":
-            self.focus_set()
+    def _typing_in_search(self):
+        try:
+            return self._is_app_focused() and (self.focus_get() == self.search_entry._entry)
+        except Exception:
+            return False
+
+    def _handle_key_on_main_thread(self, key_id):
+        # Si on est en train de définir une nouvelle touche dans la fenêtre popup
+        if self.capture_callback is not None:
+            if key_id == "esc":
+                self._close_capture_popup()
+                return
+            cb = self.capture_callback
+            self._close_capture_popup()
+            cb(key_id)
             return
+
+        if key_id in self.pressed_keys:
+            return
+        self.pressed_keys.add(key_id)
+
         if self._typing_in_search():
+            if key_id == "esc":
+                self.focus_set()
             return
-        if ks == self.stop_key:
+
+        if not self.bg_hotkeys_enabled and not self._is_app_focused():
+            return
+
+        if key_id == self.stop_key:
             self.stop_all()
             return
 
-        # Cherche si une touche correspond à un son
         for fname, bound_key in self.keybinds.items():
-            if bound_key == ks:
+            if bound_key == key_id:
                 for path in self.sounds.values():
                     if os.path.basename(path) == fname:
                         self.play_sound(path)
                         return
 
+    def _on_close(self):
+        try:
+            if self.kb_listener:
+                self.kb_listener.stop()
+        except Exception:
+            pass
+        try:
+            pygame.mixer.quit()
+        except Exception:
+            pass
+        self.destroy()
+
+    # ==================== CONTRÔLES & THÈMES ====================
     def set_theme(self, hex_color):
         self.accent = hex_color
         self.logo_title.configure(text_color=hex_color)
+        self.bg_switch.configure(progress_color=hex_color)
         self.solo_switch.configure(progress_color=hex_color)
         self.vol_slider.configure(progress_color=hex_color, button_color=hex_color)
         self.add_btn.configure(fg_color=hex_color, hover_color=hex_color)
@@ -390,6 +488,10 @@ class SoundyyApp(ctk.CTk):
             else:
                 btn.configure(fg_color="#1e293b", text_color="#cbd5e1", hover_color="#334155")
 
+    def toggle_bg_hotkeys(self):
+        self.bg_hotkeys_enabled = bool(self.bg_switch.get())
+        self._save_config()
+
     def toggle_solo(self):
         self.solo_mode = bool(self.solo_switch.get())
 
@@ -397,13 +499,13 @@ class SoundyyApp(ctk.CTk):
         self.muted = not self.muted
         self.mute_btn.configure(
             fg_color="#dc2626" if self.muted else "#1e293b",
-            text="Unmute" if self.muted else "Mute"
+            text="Activer" if self.muted else "Muet"
         )
         effective = 0.0 if self.muted else self.volume
         for snd in self.loaded_audio.values():
             snd.set_volume(effective)
         self.vol_label.configure(
-            text="🔇 Muet" if self.muted else f"🔊 Volume : {int(self.volume * 100)}%"
+            text="🔇 Son coupé" if self.muted else f"🔊 Volume : {int(self.volume * 100)}%"
         )
 
     def change_volume(self, value):
@@ -442,15 +544,29 @@ class SoundyyApp(ctk.CTk):
                 items.append((name, path))
         return items
 
-    # ==================== GESTION DES TOUCHES ====================
+    # ==================== PERSONNALISATION DES TOUCHES ====================
+    def _close_capture_popup(self):
+        self.capture_callback = None
+        if self.capture_popup is not None:
+            try:
+                self.capture_popup.destroy()
+            except Exception:
+                pass
+            self.capture_popup = None
+
     def open_key_capture(self, title_text, on_done):
+        self._close_capture_popup()
+        self.capture_callback = on_done
+
         popup = ctk.CTkToplevel(self)
         popup.title("Personnaliser la touche")
-        popup.geometry("380x195")
+        popup.geometry("390x195")
         popup.resizable(False, False)
         popup.configure(fg_color="#0f172a")
         popup.transient(self)
         popup.grab_set()
+        popup.protocol("WM_DELETE_WINDOW", self._close_capture_popup)
+        self.capture_popup = popup
 
         ctk.CTkLabel(
             popup, text="⌨️ Appuie sur une touche...",
@@ -467,20 +583,6 @@ class SoundyyApp(ctk.CTk):
             font=("Segoe UI", 11), text_color="#64748b"
         ).pack()
 
-        def on_key(event):
-            ks = event.keysym.lower()
-            if ks in IGNORED_KEYS:
-                return "break"
-            if ks == "escape":
-                popup.destroy()
-                return "break"
-            popup.destroy()
-            on_done(ks)
-            return "break"
-
-        popup.bind("<KeyPress>", on_key)
-        popup.after(60, popup.focus_force)
-
     def bind_sound_key(self, filename, new_key):
         if new_key == self.stop_key:
             messagebox.showwarning(
@@ -489,7 +591,6 @@ class SoundyyApp(ctk.CTk):
             )
             return
 
-        # Retire cette touche d'un autre son si elle était déjà prise
         for f in list(self.keybinds.keys()):
             if self.keybinds[f] == new_key:
                 del self.keybinds[f]
@@ -522,7 +623,7 @@ class SoundyyApp(ctk.CTk):
         self.open_key_capture("Nouvelle touche pour : ⏹️ STOP TOUT", apply_stop)
 
     def auto_assign_fkeys(self):
-        fkeys = [f"f{i}" for i in range(1, 10)]
+        fkeys = [f"f{i}" for i in range(1, 13)]
         self.keybinds.clear()
         for idx, path in enumerate(self.sounds.values()):
             if idx >= len(fkeys):
@@ -544,17 +645,16 @@ class SoundyyApp(ctk.CTk):
             w.destroy()
 
         ctk.CTkLabel(
-            self.settings_frame, text="⚙️ Paramètres des touches (Raccourcis clavier)",
+            self.settings_frame, text="⚙️ Paramètres des touches (fonctionne aussi en arrière-plan)",
             font=("Segoe UI", 18, "bold"), text_color="#f8fafc", anchor="w"
         ).pack(fill="x", padx=20, pady=(18, 4))
 
         ctk.CTkLabel(
             self.settings_frame,
-            text="Attribue une touche du clavier à chaque son pour le lancer instantanément.",
+            text="Astuce : Utilise plutôt F1-F12 ou le Pavé Numérique (NUM) pour ne pas déclencher de sons quand tu écris sur Discord !",
             font=("Segoe UI", 12), text_color="#94a3b8", anchor="w"
         ).pack(fill="x", padx=20, pady=(0, 14))
 
-        # Section Touche STOP + actions rapides
         stop_card = ctk.CTkFrame(
             self.settings_frame, fg_color="#111827", corner_radius=12,
             border_width=1, border_color="#1e293b"
@@ -576,7 +676,7 @@ class SoundyyApp(ctk.CTk):
         quick_row.pack(fill="x", padx=20, pady=(0, 14))
 
         ctk.CTkButton(
-            quick_row, text="⚡ Auto F1 → F9", height=34, corner_radius=8,
+            quick_row, text="⚡ Auto F1 → F12", height=34, corner_radius=8,
             fg_color=self.accent, hover_color=self.accent, text_color="#070b14",
             font=("Segoe UI", 12, "bold"), command=self.auto_assign_fkeys
         ).pack(side="left", padx=(0, 10))
@@ -587,7 +687,6 @@ class SoundyyApp(ctk.CTk):
             command=self.clear_all_keys
         ).pack(side="left")
 
-        # Liste de tous les sons
         if not self.sounds:
             ctk.CTkLabel(
                 self.settings_frame, text="Aucun son importé pour le moment.",
@@ -620,7 +719,7 @@ class SoundyyApp(ctk.CTk):
             ctk.CTkButton(
                 row,
                 text=f"⌨️ {format_key(bound)}" if bound else "⌨️ Définir une touche",
-                width=160, height=30, corner_radius=8,
+                width=165, height=30, corner_radius=8,
                 fg_color="#0284c7" if bound else "#1e293b",
                 hover_color="#0369a1" if bound else "#334155",
                 font=("Segoe UI", 12, "bold"),
@@ -670,7 +769,7 @@ class SoundyyApp(ctk.CTk):
 
             key_badge_txt = f"⌨️ {format_key(bound_key)}" if bound_key else "⌨️ + Touche"
             ctk.CTkButton(
-                header, text=key_badge_txt, height=22, width=70, corner_radius=6,
+                header, text=key_badge_txt, height=22, width=74, corner_radius=6,
                 fg_color="#1e293b" if bound_key else "transparent",
                 hover_color="#334155",
                 text_color=pad_color if bound_key else "#64748b",
@@ -754,8 +853,9 @@ class SoundyyApp(ctk.CTk):
                 status_lbl.configure(text="Prêt", text_color="#475569")
 
         if not playing_paths:
+            etat = "actifs en arrière-plan" if self.bg_hotkeys_enabled else "fenêtre active uniquement"
             self.status_label.configure(
-                text=f"🎧 Prêt • STOP : [{format_key(self.stop_key)}] • Clique ⌨️ pour personnaliser les touches",
+                text=f"🎧 Prêt • Raccourcis {etat} • STOP : [{format_key(self.stop_key)}]",
                 text_color="#94a3b8"
             )
 
@@ -792,5 +892,5 @@ class SoundyyApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = SoundyyApp()
+    app = FreakboxApp()
     app.mainloop()
