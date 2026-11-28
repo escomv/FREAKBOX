@@ -4,6 +4,7 @@ import json
 import shutil
 import random
 from tkinter import filedialog, messagebox
+from PIL import Image
 import customtkinter as ctk
 import pygame
 
@@ -29,10 +30,14 @@ PAD_COLORS = [
 ]
 
 
-def get_bundled_sounds_dir():
+def get_resource_path(filename):
     if getattr(sys, "frozen", False):
-        return os.path.join(sys._MEIPASS, "sounds")
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
+        return os.path.join(sys._MEIPASS, filename)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+
+
+def get_bundled_sounds_dir():
+    return get_resource_path("sounds")
 
 
 def get_app_dir():
@@ -52,7 +57,7 @@ def get_favorites_file():
 class FreakboxApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("⚡ FREAKBOX")
+        self.title("FREAKBOX")
         self.geometry("1020x660")
         self.minsize(820, 520)
         self.configure(fg_color="#070b14")
@@ -69,10 +74,21 @@ class FreakboxApp(ctk.CTk):
         self.card_widgets = {}
         self.active_channels = []
 
+        self._set_window_icon()
+        self.after(250, self._set_window_icon)
+
         self._build_ui()
         self._bind_shortcuts()
         self.load_sounds()
         self.after(120, self._poll_playback)
+
+    def _set_window_icon(self):
+        try:
+            ico_path = get_resource_path("logo.ico")
+            if os.path.exists(ico_path):
+                self.iconbitmap(ico_path)
+        except Exception:
+            pass
 
     def _load_favorites(self):
         try:
@@ -92,7 +108,6 @@ class FreakboxApp(ctk.CTk):
             pass
 
     def _build_ui(self):
-        # ==================== SIDEBAR GAUCHE ====================
         self.sidebar = ctk.CTkFrame(
             self, width=240, fg_color="#0f172a", corner_radius=18,
             border_width=1, border_color="#1e293b"
@@ -103,10 +118,19 @@ class FreakboxApp(ctk.CTk):
         logo_box = ctk.CTkFrame(self.sidebar, fg_color="#1e293b", corner_radius=14)
         logo_box.pack(fill="x", padx=14, pady=(16, 12))
 
+        try:
+            logo_path = get_resource_path("logo.png")
+            if os.path.exists(logo_path):
+                pil_img = Image.open(logo_path)
+                self.logo_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(54, 54))
+                ctk.CTkLabel(logo_box, image=self.logo_img, text="").pack(pady=(12, 2))
+        except Exception:
+            pass
+
         self.logo_title = ctk.CTkLabel(
-            logo_box, text="⚡ FREAKBOX", font=("Segoe UI", 20, "bold"), text_color=self.accent
+            logo_box, text="FREAKBOX", font=("Segoe UI", 20, "bold"), text_color=self.accent
         )
-        self.logo_title.pack(pady=(12, 0))
+        self.logo_title.pack(pady=(4, 0))
         ctk.CTkLabel(
             logo_box, text="SOUNDBOARD PC", font=("Segoe UI", 11, "bold"), text_color="#64748b"
         ).pack(pady=(0, 10))
@@ -185,7 +209,6 @@ class FreakboxApp(ctk.CTk):
         )
         self.add_btn.pack(side="bottom", fill="x", padx=14, pady=16)
 
-        # ==================== ZONE PRINCIPALE ====================
         main_area = ctk.CTkFrame(self, fg_color="transparent")
         main_area.pack(side="right", fill="both", expand=True, padx=(8, 14), pady=14)
 
@@ -410,4 +433,95 @@ class FreakboxApp(ctk.CTk):
             self.card_widgets[path] = (card, status_lbl, pad_color)
 
     def toggle_favorite(self, filename):
-        if filename in self.fa
+        if filename in self.favorites:
+            self.favorites.remove(filename)
+        else:
+            self.favorites.add(filename)
+        self._save_favorites()
+        self.refresh_grid()
+
+    def play_sound(self, path):
+        try:
+            if self.solo_mode:
+                self.stop_all()
+
+            if path not in self.loaded_audio:
+                self.loaded_audio[path] = pygame.mixer.Sound(path)
+
+            snd = self.loaded_audio[path]
+            snd.set_volume(0.0 if self.muted else self.volume)
+            channel = snd.play()
+
+            if channel:
+                self.active_channels.append((channel, path))
+
+            title = os.path.splitext(os.path.basename(path))[0]
+            self.status_label.configure(text=f"▶ Lecture en cours : {title}", text_color="#f8fafc")
+
+            if path in self.card_widgets:
+                card, status_lbl, pad_color = self.card_widgets[path]
+                card.configure(border_color=pad_color)
+                status_lbl.configure(text="▶ EN LECTURE", text_color=pad_color)
+
+        except Exception as e:
+            messagebox.showerror("Erreur audio", f"Impossible de lire ce fichier :\n{e}")
+
+    def _poll_playback(self):
+        still_playing = []
+        playing_paths = set()
+
+        for ch, path in self.active_channels:
+            if ch.get_busy():
+                still_playing.append((ch, path))
+                playing_paths.add(path)
+
+        self.active_channels = still_playing
+
+        for path, (card, status_lbl, _) in self.card_widgets.items():
+            if path not in playing_paths:
+                card.configure(border_color="#1f2937")
+                status_lbl.configure(text="Prêt", text_color="#475569")
+
+        if not playing_paths:
+            self.status_label.configure(
+                text="🎧 Prêt • Touches [1-9] pour jouer • [Espace] pour stopper",
+                text_color="#94a3b8"
+            )
+
+        self.after(120, self._poll_playback)
+
+    def play_random(self):
+        items = self._get_filtered_items()
+        if items:
+            _, path = random.choice(items)
+            self.play_sound(path)
+
+    def stop_all(self):
+        pygame.mixer.stop()
+        self.active_channels.clear()
+        for card, status_lbl, _ in self.card_widgets.values():
+            card.configure(border_color="#1f2937")
+            status_lbl.configure(text="Prêt", text_color="#475569")
+        self.status_label.configure(
+            text="⏹️ Lecture arrêtée", text_color="#94a3b8"
+        )
+
+    def add_sounds(self):
+        files = filedialog.askopenfilenames(
+            title="Importer des effets sonores",
+            filetypes=[("Fichiers audio", "*.mp3 *.wav *.ogg")],
+        )
+        if not files:
+            return
+        dest_dir = get_local_sounds_dir()
+        os.makedirs(dest_dir, exist_ok=True)
+        for f in files:
+            dest_path = os.path.join(dest_dir, os.path.basename(f))
+            if os.path.abspath(f) != os.path.abspath(dest_path):
+                shutil.copy2(f, dest_path)
+        self.load_sounds()
+
+
+if __name__ == "__main__":
+    app = FreakboxApp()
+    app.mainloop()
