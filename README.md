@@ -1,4 +1,4 @@
-# ⚡ FREAKBOX — PC Soundboard
+# FREAKBOX — PC Soundboard
 
 **FREAKBOX** is a modern Soundboard application for Windows featuring a Neon Studio design, built to instantly trigger sound effects, memes, and music.
 
@@ -7,6 +7,7 @@
 ## ✨ Features
 
 - 🎨 **5 Neon Themes** switchable in one click *(Cyan, Purple, Emerald, Gaming, Gold)*
+- ⌨️ **Customizable Keybinds** — assign any keyboard key to any sound (plus custom Stop key)
 - 🔊 **Instant Playback** with multi-sound overlapping
 - 🎯 **Solo Mode** *(optional)* to automatically stop the previous sound
 - ⭐ **Favorites Management** to quickly find your top sounds
@@ -17,22 +18,11 @@
 
 ---
 
-## ⌨️ Keyboard Shortcuts
-
-| Key | Action |
-| :--- | :--- |
-| **`1` to `9`** | Quickly play the first 9 displayed sounds |
-| **`Space`** | Stop all sounds |
-| **`Esc`** | Exit the search bar |
-
----
-
 ## 📥 How to Install on Windows
 
 1. Download **`FREAKBOX-Windows.zip`** from the **Releases** tab (or **Actions > Artifacts**).
 2. Extract the `.zip` file on your PC.
-3. Run **`FREAKBOX.exe`**.
-   > *Note: On first launch, if Windows SmartScreen appears, click **More info** > **Run anyway**.*
+3. Run **`Soundyy.exe`**.
 
 ---
 
