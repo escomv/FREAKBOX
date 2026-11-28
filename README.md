@@ -1,34 +1,36 @@
-# FREAKBOX — PC Soundboard
+# ⚡ FREAKBOX — Soundboard PC
 
-**FREAKBOX** is a modern Soundboard application for Windows featuring a Neon Studio design, built to instantly trigger sound effects, memes, and music.
-
----
-
-## ✨ Features
-
-- 🎨 **5 Neon Themes** switchable in one click *(Cyan, Purple, Emerald, Gaming, Gold)*
-- ⌨️ **Customizable Keybinds** — assign any keyboard key to any sound (plus custom Stop key)
-- 🔊 **Instant Playback** with multi-sound overlapping
-- 🎯 **Solo Mode** *(optional)* to automatically stop the previous sound
-- ⭐ **Favorites Management** to quickly find your top sounds
-- 🔍 **Real-time Search Bar**
-- 🎲 **Random Button** to play a random sound
-- ➕ **Easy Import** for your own `.mp3`, `.wav`, and `.ogg` files
-- 🎚️ **Volume Control** + **Mute** button
+**FREAKBOX** est une application Soundboard moderne pour Windows avec un design Studio Néon, conçue pour déclencher instantanément des effets sonores, mèmes et musiques — **même en arrière-plan** pendant tes jeux ou sur Discord.
 
 ---
 
-## 📥 How to Install on Windows
+## ✨ Fonctionnalités
 
-1. Download **`FREAKBOX-Windows.zip`** from the **Releases** tab (or **Actions > Artifacts**).
-2. Extract the `.zip` file on your PC.
-3. Run **`FREAKBOX.exe`**.
+- ⌨️ **Raccourcis clavier globaux (en arrière-plan)** — déclenche tes sons même quand l'app est réduite
+- ⚙️ **Touches 100 % personnalisables** — attribue n'importe quelle touche à chaque son (plus la touche STOP)
+- 🎨 **5 Thèmes Néon** modifiables en un clic *(Cyan, Violet, Émeraude, Gaming, Or)*
+- 🔊 **Lecture instantanée** avec superposition de plusieurs sons
+- 🎯 **Mode Solo** *(optionnel)* pour couper automatiquement le son précédent
+- ⭐ **Gestion des Favoris** pour retrouver tes meilleurs sons rapidement
+- 🔍 **Barre de recherche** en temps réel
+- 🎲 **Bouton Aléatoire** pour lancer un son au hasard
+- ➕ **Import facile** de tes propres fichiers `.mp3`, `.wav` et `.ogg`
+- 🎚️ **Contrôle du Volume** + bouton **Muet**
 
 ---
 
-## 🛠️ Tech Stack
+## 📥 Comment installer sur Windows
+
+1. Télécharge **`FREAKBOX-Windows.zip`** depuis l'onglet **Releases** (à droite).
+2. Extrais le fichier `.zip` sur ton PC.
+3. Lance **`FREAKBOX.exe`**.
+
+---
+
+## 🛠️ Technologies utilisées
 
 - **Python 3.12**
-- **CustomTkinter** *(Modern UI)*
-- **Pygame** *(Low-latency audio engine)*
-- **PyInstaller & GitHub Actions** *(Automated `.exe` build)*
+- **CustomTkinter** *(Interface moderne)*
+- **Pygame** *(Moteur audio faible latence)*
+- **Pynput** *(Raccourcis clavier globaux en arrière-plan)*
+- **PyInstaller & GitHub Actions** *(Compilation automatique en `.exe`)*
