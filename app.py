@@ -49,10 +49,10 @@ def get_favorites_file():
     return os.path.join(get_app_dir(), "favorites.json")
 
 
-class SoundboardProApp(ctk.CTk):
+class FreakboxApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("⚡ SOUNDPAD PRO")
+        self.title("⚡ FREAKBOX")
         self.geometry("1020x660")
         self.minsize(820, 520)
         self.configure(fg_color="#070b14")
@@ -61,13 +61,13 @@ class SoundboardProApp(ctk.CTk):
         self.volume = 0.85
         self.muted = False
         self.solo_mode = False
-        self.current_filter = "Tous"  # "Tous" ou "Favoris"
+        self.current_filter = "Tous"
 
-        self.sounds = {}          # {nom: chemin}
-        self.loaded_audio = {}    # {chemin: pygame.mixer.Sound}
+        self.sounds = {}
+        self.loaded_audio = {}
         self.favorites = self._load_favorites()
-        self.card_widgets = {}    # {chemin: (frame, status_lbl, default_color)}
-        self.active_channels = [] # [(channel, path)]
+        self.card_widgets = {}
+        self.active_channels = []
 
         self._build_ui()
         self._bind_shortcuts()
@@ -100,19 +100,17 @@ class SoundboardProApp(ctk.CTk):
         self.sidebar.pack(side="left", fill="y", padx=(14, 8), pady=14)
         self.sidebar.pack_propagate(False)
 
-        # Logo / Titre
         logo_box = ctk.CTkFrame(self.sidebar, fg_color="#1e293b", corner_radius=14)
         logo_box.pack(fill="x", padx=14, pady=(16, 12))
 
         self.logo_title = ctk.CTkLabel(
-            logo_box, text="⚡ SOUNDPAD", font=("Segoe UI", 20, "bold"), text_color=self.accent
+            logo_box, text="⚡ FREAKBOX", font=("Segoe UI", 20, "bold"), text_color=self.accent
         )
         self.logo_title.pack(pady=(12, 0))
         ctk.CTkLabel(
-            logo_box, text="STUDIO AUDIO PC", font=("Segoe UI", 11, "bold"), text_color="#64748b"
+            logo_box, text="SOUNDBOARD PC", font=("Segoe UI", 11, "bold"), text_color="#64748b"
         ).pack(pady=(0, 10))
 
-        # Navigation
         ctk.CTkLabel(
             self.sidebar, text="BIBLIOTHÈQUE", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
@@ -132,7 +130,6 @@ class SoundboardProApp(ctk.CTk):
         )
         self.nav_fav_btn.pack(fill="x", padx=14, pady=4)
 
-        # Sélecteur de thème couleur
         ctk.CTkLabel(
             self.sidebar, text="THÈME NÉON", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
@@ -147,7 +144,6 @@ class SoundboardProApp(ctk.CTk):
                 command=lambda c=hex_col: self.set_theme(c)
             ).pack(side="left", padx=3)
 
-        # Options Audio
         ctk.CTkLabel(
             self.sidebar, text="CONTRÔLES", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
@@ -181,7 +177,6 @@ class SoundboardProApp(ctk.CTk):
         self.vol_slider.set(self.volume)
         self.vol_slider.pack(fill="x", padx=16, pady=(8, 16))
 
-        # Bouton Importer en bas de la sidebar
         self.add_btn = ctk.CTkButton(
             self.sidebar, text="➕  Importer des sons", height=44,
             corner_radius=12, font=("Segoe UI", 13, "bold"),
@@ -194,7 +189,6 @@ class SoundboardProApp(ctk.CTk):
         main_area = ctk.CTkFrame(self, fg_color="transparent")
         main_area.pack(side="right", fill="both", expand=True, padx=(8, 14), pady=14)
 
-        # Barre supérieure
         top_bar = ctk.CTkFrame(
             main_area, fg_color="#0f172a", corner_radius=16,
             border_width=1, border_color="#1e293b"
@@ -206,7 +200,7 @@ class SoundboardProApp(ctk.CTk):
 
         self.search_entry = ctk.CTkEntry(
             top_bar, textvariable=self.search_var,
-            placeholder_text="🔍 Rechercher un effet sonore...",
+            placeholder_text="🔍 Rechercher un son dans FREAKBOX...",
             height=42, corner_radius=12, border_width=1, border_color="#334155",
             fg_color="#070b14", font=("Segoe UI", 14)
         )
@@ -224,15 +218,13 @@ class SoundboardProApp(ctk.CTk):
             command=self.stop_all
         ).pack(side="left", padx=(0, 12), pady=10)
 
-        # Grille des pads
         self.grid_frame = ctk.CTkScrollableFrame(
             main_area, fg_color="#0f172a", corner_radius=16,
             border_width=1, border_color="#1e293b"
         )
         self.grid_frame.pack(fill="both", expand=True)
-        self.grid_frame.grid_columnconfigure((0, 1, 2), weight=1)
+        self.grid_frame.grid_columnconfigure((0, 1, 2), weight=1, uniform="col")
 
-        # Barre de statut en bas
         self.status_bar = ctk.CTkFrame(
             main_area, height=42, fg_color="#0f172a", corner_radius=12,
             border_width=1, border_color="#1e293b"
@@ -382,12 +374,10 @@ class SoundboardProApp(ctk.CTk):
             )
             card.grid(row=r, column=c, padx=8, pady=8, sticky="nsew")
 
-            # Barre néon en haut de la carte
             ctk.CTkFrame(card, height=4, fg_color=pad_color, corner_radius=2).pack(
                 fill="x", padx=12, pady=(8, 4)
             )
 
-            # Ligne badge + bouton favori
             header = ctk.CTkFrame(card, fg_color="transparent")
             header.pack(fill="x", padx=10)
 
@@ -404,7 +394,6 @@ class SoundboardProApp(ctk.CTk):
                 command=lambda fn=fname: self.toggle_favorite(fn)
             ).pack(side="right")
 
-            # Bouton central de lecture
             short_name = name if len(name) <= 20 else name[:18] + "…"
             ctk.CTkButton(
                 card, text=f"🔊\n{short_name}", height=74,
@@ -421,93 +410,4 @@ class SoundboardProApp(ctk.CTk):
             self.card_widgets[path] = (card, status_lbl, pad_color)
 
     def toggle_favorite(self, filename):
-        if filename in self.favorites:
-            self.favorites.remove(filename)
-        else:
-            self.favorites.add(filename)
-        self._save_favorites()
-        self.refresh_grid()
-
-    def play_sound(self, path):
-        try:
-            if self.solo_mode:
-                self.stop_all()
-
-            if path not in self.loaded_audio:
-                self.loaded_audio[path] = pygame.mixer.Sound(path)
-
-            snd = self.loaded_audio[path]
-            snd.set_volume(0.0 if self.muted else self.volume)
-            channel = snd.play()
-
-            if channel:
-                self.active_channels.append((channel, path))
-
-            title = os.path.splitext(os.path.basename(path))[0]
-            self.status_label.configure(text=f"▶ Lecture en cours : {title}", text_color="#f8fafc")
-
-            if path in self.card_widgets:
-                card, status_lbl, pad_color = self.card_widgets[path]
-                card.configure(border_color=pad_color)
-                status_lbl.configure(text="▶ EN LECTURE", text_color=pad_color)
-
-        except Exception as e:
-            messagebox.showerror("Erreur audio", f"Impossible de lire ce fichier :\n{e}")
-
-    def _poll_playback(self):
-        still_playing = []
-        playing_paths = set()
-
-        for ch, path in self.active_channels:
-            if ch.get_busy():
-                still_playing.append((ch, path))
-                playing_paths.add(path)
-
-        self.active_channels = still_playing
-
-        for path, (card, status_lbl, _) in self.card_widgets.items():
-            if path not in playing_paths:
-                card.configure(border_color="#1f2937")
-                status_lbl.configure(text="Prêt", text_color="#475569")
-
-        if not playing_paths:
-            self.status_label.configure(
-                text="🎧 Prêt • Touches [1-9] pour jouer • [Espace] pour stopper",
-                text_color="#94a3b8"
-            )
-
-        self.after(120, self._poll_playback)
-
-    def play_random(self):
-        items = self._get_filtered_items()
-        if items:
-            _, path = random.choice(items)
-            self.play_sound(path)
-
-    def stop_all(self):
-        pygame.mixer.stop()
-        self.active_channels.clear()
-        for card, status_lbl, _ in self.card_widgets.values():
-            card.configure(border_color="#1f2937")
-            status_lbl.configure(text="Prêt", text_color="#475569")
-        self.status_label.configure(
-            text="⏹️ Lecture arrêtée", text_color="#94a3b8"
-        )
-
-    def add_sounds(self):
-        files = filedialog.askopenfilenames(
-            title="Importer des effets sonores",
-            filetypes=[("Fichiers audio", "*.mp3 *.wav *.ogg")],
-        )
-        if not files:
-            return
-        dest_dir = get_local_sounds_dir()
-        os.makedirs(dest_dir, exist_ok=True)
-        for f in files:
-            shutil.copy2(f, os.path.join(dest_dir, os.path.basename(f)))
-        self.load_sounds()
-
-
-if __name__ == "__main__":
-    app = SoundboardProApp()
-    app.mainloop()
+        if filename in self.fa
