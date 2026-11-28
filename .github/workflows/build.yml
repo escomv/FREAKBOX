@@ -1,10 +1,12 @@
-
 name: Build Windows EXE
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -87,10 +89,18 @@ jobs:
 
       - name: Compiler en .exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --icon "logo.ico" --collect-all customtkinter --add-data "sounds;sounds" --add-data "logo.ico;." --add-data "logo.png;." app.py
+          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --icon "logo.ico" --collect-all customtkinter --hidden-import=pynput.keyboard._win32 --hidden-import=pynput.mouse._win32 --add-data "sounds;sounds" --add-data "logo.ico;." --add-data "logo.png;." app.py
+          Compress-Archive -Path dist/FREAKBOX.exe -DestinationPath FREAKBOX-Windows.zip -Force
 
-      - name: Publier le fichier .exe
+      - name: Publier dans Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: FREAKBOX-Windows
           path: dist/FREAKBOX.exe
+
+      - name: Publier dans Releases
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: "FREAKBOX — Dernière version"
+          files: FREAKBOX-Windows.zip
