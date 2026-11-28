@@ -1,3 +1,4 @@
+
 name: Build Windows EXE
 
 on:
@@ -86,10 +87,10 @@ jobs:
 
       - name: Compiler en .exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "Soundyy" --icon "logo.ico" --collect-all customtkinter --add-data "sounds;sounds" --add-data "logo.ico;." --add-data "logo.png;." app.py
+          pyinstaller --noconfirm --onefile --windowed --name "FREAKBOX" --icon "logo.ico" --collect-all customtkinter --add-data "sounds;sounds" --add-data "logo.ico;." --add-data "logo.png;." app.py
 
       - name: Publier le fichier .exe
         uses: actions/upload-artifact@v7
         with:
-          name: Soundyy-Windows
-          path: dist/Soundyy.exe
+          name: FREAKBOX-Windows
+          path: dist/FREAKBOX.exe
