@@ -87,10 +87,10 @@ def get_config_file():
     return os.path.join(get_app_dir(), "config.json")
 
 
-class SoundyyApp(ctk.CTk):
+class FREAKBOXApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("Soundyy")
+        self.title("FREAKBOX")
         self.geometry("1040x680")
         self.minsize(840, 540)
         self.configure(fg_color="#070b14")
@@ -172,7 +172,7 @@ class SoundyyApp(ctk.CTk):
             pass
 
         self.logo_title = ctk.CTkLabel(
-            logo_box, text="Soundyy", font=("Segoe UI", 22, "bold"), text_color=self.accent
+            logo_box, text="FREAKBOX", font=("Segoe UI", 22, "bold"), text_color=self.accent
         )
         self.logo_title.pack(pady=(4, 0))
         ctk.CTkLabel(
@@ -275,7 +275,7 @@ class SoundyyApp(ctk.CTk):
 
         self.search_entry = ctk.CTkEntry(
             top_bar, textvariable=self.search_var,
-            placeholder_text="🔍 Rechercher un son dans Soundyy...",
+            placeholder_text="🔍 Rechercher un son dans FREAKBOX...",
             height=42, corner_radius=12, border_width=1, border_color="#334155",
             fg_color="#070b14", font=("Segoe UI", 14)
         )
@@ -792,5 +792,5 @@ class SoundyyApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = SoundyyApp()
+    app = FREAKBOX()
     app.mainloop()
