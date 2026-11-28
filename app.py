@@ -29,6 +29,39 @@ PAD_COLORS = [
     "#f59e0b", "#3b82f6", "#ef4444", "#14b8a6",
 ]
 
+IGNORED_KEYS = {
+    "shift_l", "shift_r", "control_l", "control_r",
+    "alt_l", "alt_r", "caps_lock", "num_lock", "super_l", "super_r",
+}
+
+KEY_LABELS = {
+    "space": "ESPACE",
+    "return": "ENTRÉE",
+    "tab": "TAB",
+    "backspace": "RETOUR",
+    "ampersand": "1 (&)",
+    "eacute": "2 (é)",
+    "quotedbl": '3 (")',
+    "apostrophe": "4 (')",
+    "parenleft": "5 (()",
+    "minus": "6 (-)",
+    "egrave": "7 (è)",
+    "underscore": "8 (_)",
+    "ccedilla": "9 (ç)",
+    "agrave": "0 (à)",
+}
+
+
+def format_key(keysym):
+    if not keysym:
+        return "Aucune"
+    k = keysym.lower()
+    if k in KEY_LABELS:
+        return KEY_LABELS[k]
+    if k.startswith("kp_"):
+        return "NUM " + k[3:].upper()
+    return k.upper()
+
 
 def get_resource_path(filename):
     if getattr(sys, "frozen", False):
@@ -50,27 +83,31 @@ def get_local_sounds_dir():
     return os.path.join(get_app_dir(), "sounds")
 
 
-def get_favorites_file():
-    return os.path.join(get_app_dir(), "favorites.json")
+def get_config_file():
+    return os.path.join(get_app_dir(), "config.json")
 
 
-class FreakboxApp(ctk.CTk):
+class SoundyyApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("FREAKBOX")
-        self.geometry("1020x660")
-        self.minsize(820, 520)
+        self.title("Soundyy")
+        self.geometry("1040x680")
+        self.minsize(840, 540)
         self.configure(fg_color="#070b14")
 
-        self.accent = THEMES["Cyan"]
+        self.config_data = self._load_config()
+        self.accent = self.config_data.get("theme", THEMES["Cyan"])
+        self.favorites = set(self.config_data.get("favorites", []))
+        self.keybinds = dict(self.config_data.get("keybinds", {}))  # {filename: keysym}
+        self.stop_key = self.config_data.get("stop_key", "space")
+
         self.volume = 0.85
         self.muted = False
         self.solo_mode = False
-        self.current_filter = "Tous"
+        self.current_view = "Tous"  # "Tous", "Favoris", "Paramètres"
 
         self.sounds = {}
         self.loaded_audio = {}
-        self.favorites = self._load_favorites()
         self.card_widgets = {}
         self.active_channels = []
 
@@ -78,7 +115,7 @@ class FreakboxApp(ctk.CTk):
         self.after(250, self._set_window_icon)
 
         self._build_ui()
-        self._bind_shortcuts()
+        self.bind("<KeyPress>", self._on_global_keypress)
         self.load_sounds()
         self.after(120, self._poll_playback)
 
@@ -90,24 +127,31 @@ class FreakboxApp(ctk.CTk):
         except Exception:
             pass
 
-    def _load_favorites(self):
+    def _load_config(self):
         try:
-            fav_path = get_favorites_file()
-            if os.path.exists(fav_path):
-                with open(fav_path, "r", encoding="utf-8") as f:
-                    return set(json.load(f))
+            cfg_path = get_config_file()
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
         except Exception:
             pass
-        return set()
+        return {}
 
-    def _save_favorites(self):
+    def _save_config(self):
         try:
-            with open(get_favorites_file(), "w", encoding="utf-8") as f:
-                json.dump(list(self.favorites), f, ensure_ascii=False, indent=2)
+            data = {
+                "theme": self.accent,
+                "favorites": list(self.favorites),
+                "keybinds": self.keybinds,
+                "stop_key": self.stop_key,
+            }
+            with open(get_config_file(), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
 
     def _build_ui(self):
+        # ==================== SIDEBAR GAUCHE ====================
         self.sidebar = ctk.CTkFrame(
             self, width=240, fg_color="#0f172a", corner_radius=18,
             border_width=1, border_color="#1e293b"
@@ -128,7 +172,7 @@ class FreakboxApp(ctk.CTk):
             pass
 
         self.logo_title = ctk.CTkLabel(
-            logo_box, text="FREAKBOX", font=("Segoe UI", 20, "bold"), text_color=self.accent
+            logo_box, text="Soundyy", font=("Segoe UI", 22, "bold"), text_color=self.accent
         )
         self.logo_title.pack(pady=(4, 0))
         ctk.CTkLabel(
@@ -136,28 +180,35 @@ class FreakboxApp(ctk.CTk):
         ).pack(pady=(0, 10))
 
         ctk.CTkLabel(
-            self.sidebar, text="BIBLIOTHÈQUE", font=("Segoe UI", 11, "bold"),
+            self.sidebar, text="NAVIGATION", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
         ).pack(fill="x", padx=18, pady=(8, 6))
 
         self.nav_all_btn = ctk.CTkButton(
             self.sidebar, text="🎵  Tous les sons", anchor="w", height=40,
             corner_radius=10, font=("Segoe UI", 13, "bold"),
-            command=lambda: self.set_filter("Tous")
+            command=lambda: self.set_view("Tous")
         )
         self.nav_all_btn.pack(fill="x", padx=14, pady=4)
 
         self.nav_fav_btn = ctk.CTkButton(
             self.sidebar, text="⭐  Favoris", anchor="w", height=40,
             corner_radius=10, font=("Segoe UI", 13, "bold"),
-            command=lambda: self.set_filter("Favoris")
+            command=lambda: self.set_view("Favoris")
         )
         self.nav_fav_btn.pack(fill="x", padx=14, pady=4)
+
+        self.nav_set_btn = ctk.CTkButton(
+            self.sidebar, text="⚙️  Paramètres touches", anchor="w", height=40,
+            corner_radius=10, font=("Segoe UI", 13, "bold"),
+            command=lambda: self.set_view("Paramètres")
+        )
+        self.nav_set_btn.pack(fill="x", padx=14, pady=4)
 
         ctk.CTkLabel(
             self.sidebar, text="THÈME NÉON", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
-        ).pack(fill="x", padx=18, pady=(18, 6))
+        ).pack(fill="x", padx=18, pady=(16, 6))
 
         theme_row = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         theme_row.pack(fill="x", padx=14)
@@ -171,13 +222,13 @@ class FreakboxApp(ctk.CTk):
         ctk.CTkLabel(
             self.sidebar, text="CONTRÔLES", font=("Segoe UI", 11, "bold"),
             text_color="#64748b", anchor="w"
-        ).pack(fill="x", padx=18, pady=(20, 6))
+        ).pack(fill="x", padx=18, pady=(16, 6))
 
         self.solo_switch = ctk.CTkSwitch(
             self.sidebar, text="Mode Solo (1 son)", font=("Segoe UI", 13),
             progress_color=self.accent, command=self.toggle_solo
         )
-        self.solo_switch.pack(fill="x", padx=16, pady=(4, 14))
+        self.solo_switch.pack(fill="x", padx=16, pady=(4, 12))
 
         vol_header = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         vol_header.pack(fill="x", padx=16)
@@ -199,7 +250,7 @@ class FreakboxApp(ctk.CTk):
             command=self.change_volume
         )
         self.vol_slider.set(self.volume)
-        self.vol_slider.pack(fill="x", padx=16, pady=(8, 16))
+        self.vol_slider.pack(fill="x", padx=16, pady=(8, 12))
 
         self.add_btn = ctk.CTkButton(
             self.sidebar, text="➕  Importer des sons", height=44,
@@ -209,11 +260,12 @@ class FreakboxApp(ctk.CTk):
         )
         self.add_btn.pack(side="bottom", fill="x", padx=14, pady=16)
 
-        main_area = ctk.CTkFrame(self, fg_color="transparent")
-        main_area.pack(side="right", fill="both", expand=True, padx=(8, 14), pady=14)
+        # ==================== ZONE PRINCIPALE ====================
+        self.main_area = ctk.CTkFrame(self, fg_color="transparent")
+        self.main_area.pack(side="right", fill="both", expand=True, padx=(8, 14), pady=14)
 
         top_bar = ctk.CTkFrame(
-            main_area, fg_color="#0f172a", corner_radius=16,
+            self.main_area, fg_color="#0f172a", corner_radius=16,
             border_width=1, border_color="#1e293b"
         )
         top_bar.pack(fill="x", pady=(0, 12))
@@ -223,7 +275,7 @@ class FreakboxApp(ctk.CTk):
 
         self.search_entry = ctk.CTkEntry(
             top_bar, textvariable=self.search_var,
-            placeholder_text="🔍 Rechercher un son dans FREAKBOX...",
+            placeholder_text="🔍 Rechercher un son dans Soundyy...",
             height=42, corner_radius=12, border_width=1, border_color="#334155",
             fg_color="#070b14", font=("Segoe UI", 14)
         )
@@ -235,28 +287,38 @@ class FreakboxApp(ctk.CTk):
             command=self.play_random
         ).pack(side="left", padx=(0, 8), pady=10)
 
-        ctk.CTkButton(
-            top_bar, text="⏹️ STOP (Espace)", width=145, height=42, corner_radius=12,
+        self.stop_btn = ctk.CTkButton(
+            top_bar, text=f"⏹️ STOP ({format_key(self.stop_key)})", width=155, height=42, corner_radius=12,
             fg_color="#dc2626", hover_color="#b91c1c", font=("Segoe UI", 13, "bold"),
             command=self.stop_all
-        ).pack(side="left", padx=(0, 12), pady=10)
+        )
+        self.stop_btn.pack(side="left", padx=(0, 12), pady=10)
+
+        # Conteneur central (grille ou paramètres)
+        self.center_container = ctk.CTkFrame(self.main_area, fg_color="transparent")
+        self.center_container.pack(fill="both", expand=True)
 
         self.grid_frame = ctk.CTkScrollableFrame(
-            main_area, fg_color="#0f172a", corner_radius=16,
+            self.center_container, fg_color="#0f172a", corner_radius=16,
             border_width=1, border_color="#1e293b"
         )
         self.grid_frame.pack(fill="both", expand=True)
         self.grid_frame.grid_columnconfigure((0, 1, 2), weight=1, uniform="col")
 
+        self.settings_frame = ctk.CTkScrollableFrame(
+            self.center_container, fg_color="#0f172a", corner_radius=16,
+            border_width=1, border_color="#1e293b"
+        )
+
         self.status_bar = ctk.CTkFrame(
-            main_area, height=42, fg_color="#0f172a", corner_radius=12,
+            self.main_area, height=42, fg_color="#0f172a", corner_radius=12,
             border_width=1, border_color="#1e293b"
         )
         self.status_bar.pack(fill="x", pady=(10, 0))
         self.status_bar.pack_propagate(False)
 
         self.status_label = ctk.CTkLabel(
-            self.status_bar, text="🎧 Prêt • Touches [1-9] pour jouer • [Espace] pour stopper",
+            self.status_bar, text="🎧 Prêt • Clique sur ⌨️ sur un son pour choisir sa touche",
             font=("Segoe UI", 12), text_color="#94a3b8", anchor="w"
         )
         self.status_label.pack(side="left", padx=14)
@@ -269,29 +331,30 @@ class FreakboxApp(ctk.CTk):
 
         self._update_nav_styles()
 
-    def _bind_shortcuts(self):
-        self.bind("<Escape>", lambda e: self.focus_set())
-        self.bind("<space>", self._on_space_key)
-        for num in range(1, 10):
-            self.bind(str(num), lambda e, idx=num - 1: self._on_number_key(idx))
-
     def _typing_in_search(self):
         try:
             return self.focus_get() == self.search_entry._entry
         except Exception:
             return False
 
-    def _on_space_key(self, event):
-        if not self._typing_in_search():
-            self.stop_all()
-
-    def _on_number_key(self, idx):
+    def _on_global_keypress(self, event):
+        ks = event.keysym.lower()
+        if ks == "escape":
+            self.focus_set()
+            return
         if self._typing_in_search():
             return
-        items = self._get_filtered_items()
-        if 0 <= idx < len(items):
-            _, path = items[idx]
-            self.play_sound(path)
+        if ks == self.stop_key:
+            self.stop_all()
+            return
+
+        # Cherche si une touche correspond à un son
+        for fname, bound_key in self.keybinds.items():
+            if bound_key == ks:
+                for path in self.sounds.values():
+                    if os.path.basename(path) == fname:
+                        self.play_sound(path)
+                        return
 
     def set_theme(self, hex_color):
         self.accent = hex_color
@@ -301,19 +364,31 @@ class FreakboxApp(ctk.CTk):
         self.add_btn.configure(fg_color=hex_color, hover_color=hex_color)
         self.count_label.configure(text_color=hex_color)
         self._update_nav_styles()
+        self._save_config()
 
-    def set_filter(self, mode):
-        self.current_filter = mode
+    def set_view(self, mode):
+        self.current_view = mode
         self._update_nav_styles()
-        self.refresh_grid()
+        if mode == "Paramètres":
+            self.grid_frame.pack_forget()
+            self.settings_frame.pack(fill="both", expand=True)
+            self.refresh_settings()
+        else:
+            self.settings_frame.pack_forget()
+            self.grid_frame.pack(fill="both", expand=True)
+            self.refresh_grid()
 
     def _update_nav_styles(self):
-        if self.current_filter == "Tous":
-            self.nav_all_btn.configure(fg_color=self.accent, text_color="#070b14", hover_color=self.accent)
-            self.nav_fav_btn.configure(fg_color="#1e293b", text_color="#cbd5e1", hover_color="#334155")
-        else:
-            self.nav_fav_btn.configure(fg_color=self.accent, text_color="#070b14", hover_color=self.accent)
-            self.nav_all_btn.configure(fg_color="#1e293b", text_color="#cbd5e1", hover_color="#334155")
+        mapping = {
+            "Tous": self.nav_all_btn,
+            "Favoris": self.nav_fav_btn,
+            "Paramètres": self.nav_set_btn,
+        }
+        for name, btn in mapping.items():
+            if self.current_view == name:
+                btn.configure(fg_color=self.accent, text_color="#070b14", hover_color=self.accent)
+            else:
+                btn.configure(fg_color="#1e293b", text_color="#cbd5e1", hover_color="#334155")
 
     def toggle_solo(self):
         self.solo_mode = bool(self.solo_switch.get())
@@ -354,17 +429,207 @@ class FreakboxApp(ctk.CTk):
 
         self.count_label.configure(text=f"{len(self.sounds)} son(s)")
         self.refresh_grid()
+        if self.current_view == "Paramètres":
+            self.refresh_settings()
 
     def _get_filtered_items(self):
         query = self.search_var.get().strip().lower()
         items = []
         for name, path in self.sounds.items():
-            if self.current_filter == "Favoris" and os.path.basename(path) not in self.favorites:
+            if self.current_view == "Favoris" and os.path.basename(path) not in self.favorites:
                 continue
             if query in name.lower():
                 items.append((name, path))
         return items
 
+    # ==================== GESTION DES TOUCHES ====================
+    def open_key_capture(self, title_text, on_done):
+        popup = ctk.CTkToplevel(self)
+        popup.title("Personnaliser la touche")
+        popup.geometry("380x195")
+        popup.resizable(False, False)
+        popup.configure(fg_color="#0f172a")
+        popup.transient(self)
+        popup.grab_set()
+
+        ctk.CTkLabel(
+            popup, text="⌨️ Appuie sur une touche...",
+            font=("Segoe UI", 18, "bold"), text_color=self.accent
+        ).pack(pady=(28, 8))
+
+        ctk.CTkLabel(
+            popup, text=title_text,
+            font=("Segoe UI", 13, "bold"), text_color="#e2e8f0"
+        ).pack(pady=(0, 14))
+
+        ctk.CTkLabel(
+            popup, text="(Appuie sur Échap pour annuler)",
+            font=("Segoe UI", 11), text_color="#64748b"
+        ).pack()
+
+        def on_key(event):
+            ks = event.keysym.lower()
+            if ks in IGNORED_KEYS:
+                return "break"
+            if ks == "escape":
+                popup.destroy()
+                return "break"
+            popup.destroy()
+            on_done(ks)
+            return "break"
+
+        popup.bind("<KeyPress>", on_key)
+        popup.after(60, popup.focus_force)
+
+    def bind_sound_key(self, filename, new_key):
+        if new_key == self.stop_key:
+            messagebox.showwarning(
+                "Touche déjà utilisée",
+                f"La touche [{format_key(new_key)}] est déjà utilisée pour STOP."
+            )
+            return
+
+        # Retire cette touche d'un autre son si elle était déjà prise
+        for f in list(self.keybinds.keys()):
+            if self.keybinds[f] == new_key:
+                del self.keybinds[f]
+
+        self.keybinds[filename] = new_key
+        self._save_config()
+        self.refresh_grid()
+        if self.current_view == "Paramètres":
+            self.refresh_settings()
+
+    def clear_sound_key(self, filename):
+        if filename in self.keybinds:
+            del self.keybinds[filename]
+            self._save_config()
+            self.refresh_grid()
+            if self.current_view == "Paramètres":
+                self.refresh_settings()
+
+    def change_stop_key(self):
+        def apply_stop(ks):
+            for f in list(self.keybinds.keys()):
+                if self.keybinds[f] == ks:
+                    del self.keybinds[f]
+            self.stop_key = ks
+            self.stop_btn.configure(text=f"⏹️ STOP ({format_key(ks)})")
+            self._save_config()
+            self.refresh_grid()
+            self.refresh_settings()
+
+        self.open_key_capture("Nouvelle touche pour : ⏹️ STOP TOUT", apply_stop)
+
+    def auto_assign_fkeys(self):
+        fkeys = [f"f{i}" for i in range(1, 10)]
+        self.keybinds.clear()
+        for idx, path in enumerate(self.sounds.values()):
+            if idx >= len(fkeys):
+                break
+            self.keybinds[os.path.basename(path)] = fkeys[idx]
+        self._save_config()
+        self.refresh_grid()
+        self.refresh_settings()
+
+    def clear_all_keys(self):
+        self.keybinds.clear()
+        self._save_config()
+        self.refresh_grid()
+        self.refresh_settings()
+
+    # ==================== PAGE PARAMÈTRES ====================
+    def refresh_settings(self):
+        for w in self.settings_frame.winfo_children():
+            w.destroy()
+
+        ctk.CTkLabel(
+            self.settings_frame, text="⚙️ Paramètres des touches (Raccourcis clavier)",
+            font=("Segoe UI", 18, "bold"), text_color="#f8fafc", anchor="w"
+        ).pack(fill="x", padx=20, pady=(18, 4))
+
+        ctk.CTkLabel(
+            self.settings_frame,
+            text="Attribue une touche du clavier à chaque son pour le lancer instantanément.",
+            font=("Segoe UI", 12), text_color="#94a3b8", anchor="w"
+        ).pack(fill="x", padx=20, pady=(0, 14))
+
+        # Section Touche STOP + actions rapides
+        stop_card = ctk.CTkFrame(
+            self.settings_frame, fg_color="#111827", corner_radius=12,
+            border_width=1, border_color="#1e293b"
+        )
+        stop_card.pack(fill="x", padx=20, pady=(0, 14))
+
+        ctk.CTkLabel(
+            stop_card, text="⏹️ Touche STOP général :",
+            font=("Segoe UI", 14, "bold"), text_color="#f8fafc"
+        ).pack(side="left", padx=14, pady=12)
+
+        ctk.CTkButton(
+            stop_card, text=f"⌨️ {format_key(self.stop_key)}  (Modifier)",
+            fg_color="#dc2626", hover_color="#b91c1c", corner_radius=8,
+            font=("Segoe UI", 12, "bold"), command=self.change_stop_key
+        ).pack(side="right", padx=14, pady=10)
+
+        quick_row = ctk.CTkFrame(self.settings_frame, fg_color="transparent")
+        quick_row.pack(fill="x", padx=20, pady=(0, 14))
+
+        ctk.CTkButton(
+            quick_row, text="⚡ Auto F1 → F9", height=34, corner_radius=8,
+            fg_color=self.accent, hover_color=self.accent, text_color="#070b14",
+            font=("Segoe UI", 12, "bold"), command=self.auto_assign_fkeys
+        ).pack(side="left", padx=(0, 10))
+
+        ctk.CTkButton(
+            quick_row, text="🗑️ Effacer toutes les touches", height=34, corner_radius=8,
+            fg_color="#1e293b", hover_color="#334155", font=("Segoe UI", 12),
+            command=self.clear_all_keys
+        ).pack(side="left")
+
+        # Liste de tous les sons
+        if not self.sounds:
+            ctk.CTkLabel(
+                self.settings_frame, text="Aucun son importé pour le moment.",
+                font=("Segoe UI", 14), text_color="#64748b"
+            ).pack(pady=40)
+            return
+
+        for name, path in self.sounds.items():
+            fname = os.path.basename(path)
+            bound = self.keybinds.get(fname)
+
+            row = ctk.CTkFrame(
+                self.settings_frame, fg_color="#111827", corner_radius=10,
+                border_width=1, border_color="#1e293b"
+            )
+            row.pack(fill="x", padx=20, pady=4)
+
+            ctk.CTkLabel(
+                row, text=f"🔊  {name}", font=("Segoe UI", 13, "bold"),
+                text_color="#e2e8f0", anchor="w"
+            ).pack(side="left", padx=14, pady=10)
+
+            if bound:
+                ctk.CTkButton(
+                    row, text="✖️", width=34, height=30, corner_radius=8,
+                    fg_color="#1e293b", hover_color="#dc2626",
+                    command=lambda fn=fname: self.clear_sound_key(fn)
+                ).pack(side="right", padx=(4, 12), pady=8)
+
+            ctk.CTkButton(
+                row,
+                text=f"⌨️ {format_key(bound)}" if bound else "⌨️ Définir une touche",
+                width=160, height=30, corner_radius=8,
+                fg_color="#0284c7" if bound else "#1e293b",
+                hover_color="#0369a1" if bound else "#334155",
+                font=("Segoe UI", 12, "bold"),
+                command=lambda fn=fname, n=name: self.open_key_capture(
+                    f"Son : {n}", lambda ks, f=fn: self.bind_sound_key(f, ks)
+                )
+            ).pack(side="right", padx=6, pady=8)
+
+    # ==================== GRILLE DE SONS ====================
     def refresh_grid(self):
         for widget in self.grid_frame.winfo_children():
             widget.destroy()
@@ -375,7 +640,7 @@ class FreakboxApp(ctk.CTk):
         if not items:
             msg = (
                 "Aucun favori pour l'instant.\nClique sur ☆ sur un son pour l'ajouter ici !"
-                if self.current_filter == "Favoris"
+                if self.current_view == "Favoris"
                 else "Aucun son trouvé.\nClique sur '➕ Importer des sons' à gauche pour ajouter tes MP3 / WAV !"
             )
             ctk.CTkLabel(
@@ -386,10 +651,9 @@ class FreakboxApp(ctk.CTk):
         for idx, (name, path) in enumerate(items):
             r, c = divmod(idx, 3)
             pad_color = PAD_COLORS[idx % len(PAD_COLORS)]
-            ext = os.path.splitext(path)[1].replace(".", "").upper()
             fname = os.path.basename(path)
             is_fav = fname in self.favorites
-            hotkey = f"[{idx + 1}] " if idx < 9 else ""
+            bound_key = self.keybinds.get(fname)
 
             card = ctk.CTkFrame(
                 self.grid_frame, fg_color="#111827", corner_radius=14,
@@ -404,9 +668,16 @@ class FreakboxApp(ctk.CTk):
             header = ctk.CTkFrame(card, fg_color="transparent")
             header.pack(fill="x", padx=10)
 
-            ctk.CTkLabel(
-                header, text=f"{hotkey}{ext}", font=("Segoe UI", 10, "bold"),
-                text_color=pad_color
+            key_badge_txt = f"⌨️ {format_key(bound_key)}" if bound_key else "⌨️ + Touche"
+            ctk.CTkButton(
+                header, text=key_badge_txt, height=22, width=70, corner_radius=6,
+                fg_color="#1e293b" if bound_key else "transparent",
+                hover_color="#334155",
+                text_color=pad_color if bound_key else "#64748b",
+                font=("Segoe UI", 10, "bold"),
+                command=lambda fn=fname, n=name: self.open_key_capture(
+                    f"Son : {n}", lambda ks, f=fn: self.bind_sound_key(f, ks)
+                )
             ).pack(side="left")
 
             ctk.CTkButton(
@@ -437,7 +708,7 @@ class FreakboxApp(ctk.CTk):
             self.favorites.remove(filename)
         else:
             self.favorites.add(filename)
-        self._save_favorites()
+        self._save_config()
         self.refresh_grid()
 
     def play_sound(self, path):
@@ -484,7 +755,7 @@ class FreakboxApp(ctk.CTk):
 
         if not playing_paths:
             self.status_label.configure(
-                text="🎧 Prêt • Touches [1-9] pour jouer • [Espace] pour stopper",
+                text=f"🎧 Prêt • STOP : [{format_key(self.stop_key)}] • Clique ⌨️ pour personnaliser les touches",
                 text_color="#94a3b8"
             )
 
@@ -502,9 +773,7 @@ class FreakboxApp(ctk.CTk):
         for card, status_lbl, _ in self.card_widgets.values():
             card.configure(border_color="#1f2937")
             status_lbl.configure(text="Prêt", text_color="#475569")
-        self.status_label.configure(
-            text="⏹️ Lecture arrêtée", text_color="#94a3b8"
-        )
+        self.status_label.configure(text="⏹️ Lecture arrêtée", text_color="#94a3b8")
 
     def add_sounds(self):
         files = filedialog.askopenfilenames(
@@ -523,5 +792,5 @@ class FreakboxApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = FreakboxApp()
+    app = SoundyyApp()
     app.mainloop()
