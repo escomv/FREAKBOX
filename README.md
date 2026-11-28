@@ -22,7 +22,7 @@
 
 1. Download **`FREAKBOX-Windows.zip`** from the **Releases** tab (or **Actions > Artifacts**).
 2. Extract the `.zip` file on your PC.
-3. Run **`Soundyy.exe`**.
+3. Run **`FREAKBOX.exe`**.
 
 ---
 
