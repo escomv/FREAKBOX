@@ -29,7 +29,7 @@ def get_local_sounds_dir():
 class SoundboardApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("🔊 Mon Soundboard PC")
+        self.title("FREAKBOX")
         self.geometry("760x560")
         self.minsize(550, 420)
 
